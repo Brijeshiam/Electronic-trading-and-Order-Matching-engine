@@ -23,11 +23,11 @@ Application Services & Serialized Lock (app/services/)
 Each symbol owns an isolated `OrderBook` with two `BookSide` instances (`BUY` bids and `SELL` asks):
 
 - **Price-level queues**: `dict[int, deque[Order]]` maps `price_ticks` to a FIFO `deque`.
-  - Appending a resting order: **O(1)** amortized (plus **O(log P)** heap push only when a new price level is created, where `P` is the number of active price levels on that side).
-  - Peeking best price (`best_bid` / `best_ask`): **O(1)** amortized (lazy-popping emptied price levels from the `heapq`).
-  - Matching an incoming order that produces `K` trades: **O(K)** for fills plus **O(log P)** amortized for any emptied price levels.
-  - Cancelling an order by ID: **O(1)** dictionary lookup in `_active_orders` followed by **O(Q)** removal from that price level's `deque` (where `Q` is the number of orders at that single price level; an intrusive doubly-linked list could reduce this to O(1) if needed later).
-  - Depth snapshot: **O(P log P)** to sort active price levels (cached `_level_totals` avoids iterating individual orders).
+  - Appending a resting order: **O(1)** at an existing price level, or **O(log H)** when opening a new level (`H >= P` is the heap size including any unpopped stale levels).
+  - Peeking best price (`best_bid` / `best_ask`): **O(1)** amortized (**O(S log H)** worst-case single call if `S` stale emptied levels sit at the top of `_heap` and are lazily popped).
+  - Matching an incoming order that produces `K` trades and empties `E` price levels: **O(K + E log H)** amortized (**O(K + (E + S) log H)** worst-case).
+  - Cancelling an order by ID: **O(1)** dictionary lookup in `_active_orders` followed by **O(Q)** removal from that price level's `deque` (`Q` orders at that price; **O(N)** worst-case if all `N` active orders share one price; an intrusive doubly-linked list could reduce this to O(1) later).
+  - Depth snapshot: **O(P log P)** to sort all `P` active price levels before slicing `[:depth]` (cached `_level_totals` avoids iterating individual orders).
 
 ## 3. Consistency Model, Transaction Boundaries, and Limitations
 
