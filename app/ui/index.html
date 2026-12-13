@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PyExchange | Electronic Trading Terminal</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="terminal-shell">
+      <!-- Top Navigation & Instrument Ticker Strip -->
+      <header class="nav-header">
+        <div class="nav-left">
+          <div class="logo">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M4 17L10 11L14 15L20 7" stroke="#0ecb81" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M16 7H20V11" stroke="#0ecb81" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="logo-text">PyExchange</span>
+            <span class="env-tag" title="Educational Simulator — No real money or broker connectivity">
+              SIMULATOR
+            </span>
+          </div>
+
+          <div class="divider-v"></div>
+
+          <div id="symbol-switcher" class="symbol-switcher" role="tablist" aria-label="Instruments"></div>
+
+          <div class="divider-v"></div>
+
+          <div class="ticker-metrics">
+            <div class="metric-item">
+              <span class="metric-label">Last</span>
+              <span id="ticker-last" class="metric-val mono">—</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">Best Bid</span>
+              <span id="ticker-bid" class="metric-val mono up">—</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">Best Ask</span>
+              <span id="ticker-ask" class="metric-val mono down">—</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">Spread</span>
+              <span id="ticker-spread" class="metric-val mono">—</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">Session Vol</span>
+              <span id="ticker-volume" class="metric-val mono">0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="nav-right">
+          <div class="account-box">
+            <span class="account-label">Theme</span>
+            <select id="theme-select" class="account-select" aria-label="Color Theme">
+              <option value="daylight">Daylight</option>
+              <option value="midnight">Midnight Navy</option>
+              <option value="amber">Amber Terminal</option>
+              <option value="obsidian">Obsidian</option>
+            </select>
+          </div>
+
+          <div class="account-box">
+            <span class="account-label">Account</span>
+            <select id="trader-select" class="account-select mono" aria-label="Select Trader">
+              <option value="trader-1">trader-1</option>
+              <option value="trader-2">trader-2</option>
+              <option value="mm-1">mm-1</option>
+              <option value="custom">Custom...</option>
+            </select>
+            <input
+              id="trader-custom-input"
+              class="account-input mono hidden"
+              type="text"
+              placeholder="trader-id"
+              maxlength="64"
+            />
+          </div>
+
+          <button id="seed-book-btn" type="button" class="nav-btn" title="Populate sample bid/ask liquidity">
+            Populate Depth
+          </button>
+
+          <div id="conn-badge" class="conn-badge" title="Backend & PostgreSQL Status">
+            <span class="conn-dot"></span>
+            <span id="conn-text">Connecting</span>
+          </div>
+
+          <label class="live-toggle" title="Auto-refresh every 1.5s">
+            <input id="live-checkbox" type="checkbox" checked />
+            <span>Live</span>
+          </label>
+
+          <a href="/docs" target="_blank" rel="noopener" class="nav-btn">OpenAPI</a>
+        </div>
+      </header>
+
+      <!-- Primary Trading Workspace -->
+      <div class="workspace">
+        <!-- Left/Center: Chart + Bottom Blotter -->
+        <div class="main-column">
+          <!-- Interactive Price & Depth Chart -->
+          <section class="pane chart-pane">
+            <div class="pane-header">
+              <div class="pane-title-group">
+                <h2 id="chart-title" class="pane-title">ABC / USD</h2>
+                <span id="chart-spec" class="pane-meta mono">Scale 100 · Tick 0.01 (1 tick)</span>
+              </div>
+              <div class="chart-legend mono">
+                <span class="legend-item"><i class="dot dot-price"></i>Execution Price</span>
+                <span class="legend-item"><i class="dot dot-bid"></i>Best Bid</span>
+                <span class="legend-item"><i class="dot dot-ask"></i>Best Ask</span>
+                <span id="chart-hover-readout" class="hover-readout"></span>
+              </div>
+            </div>
+            <div class="chart-stage">
+              <canvas id="price-chart"></canvas>
+              <div id="chart-empty" class="chart-empty">
+                No trade executions yet for <span id="chart-empty-sym">ABC</span>. Submit crossing orders or click <strong>Populate Depth</strong> to begin.
+              </div>
+            </div>
+          </section>
+
+          <!-- Bottom Blotter Tabs -->
+          <section class="pane blotter-pane">
+            <div class="blotter-bar">
+              <div class="tab-strip" role="tablist">
+                <button type="button" class="tab-btn active" data-tab="OPEN">
+                  Open Orders <span id="count-open" class="tab-count mono">0</span>
+                </button>
+                <button type="button" class="tab-btn" data-tab="HISTORY">
+                  Order History <span id="count-history" class="tab-count mono">0</span>
+                </button>
+                <button type="button" class="tab-btn" data-tab="TRADES">
+                  Execution Log <span id="count-trades" class="tab-count mono">0</span>
+                </button>
+              </div>
+              <div class="blotter-actions">
+                <span class="blotter-owner">Trader: <strong id="blotter-trader" class="mono">trader-1</strong></span>
+                <button id="cancel-all-btn" type="button" class="danger-ghost-btn">Cancel All Open</button>
+              </div>
+            </div>
+
+            <div class="blotter-body">
+              <div id="panel-open" class="tab-panel active">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Seq</th>
+                      <th>Order ID</th>
+                      <th>Symbol</th>
+                      <th>Side</th>
+                      <th>Type</th>
+                      <th class="num">Price</th>
+                      <th class="num">Filled / Qty</th>
+                      <th class="num">Remaining</th>
+                      <th>Status</th>
+                      <th class="num">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="open-orders-tbody"></tbody>
+                </table>
+              </div>
+
+              <div id="panel-history" class="tab-panel">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Seq</th>
+                      <th>Order ID</th>
+                      <th>Symbol</th>
+                      <th>Side</th>
+                      <th>Type</th>
+                      <th class="num">Limit Price</th>
+                      <th class="num">Executed / Qty</th>
+                      <th>Status</th>
+                      <th class="num">Updated (UTC)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="history-orders-tbody"></tbody>
+                </table>
+              </div>
+
+              <div id="panel-trades" class="tab-panel">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Seq</th>
+                      <th>Trade ID</th>
+                      <th>Symbol</th>
+                      <th class="num">Exec Price</th>
+                      <th class="num">Ticks</th>
+                      <th class="num">Quantity</th>
+                      <th>Buy Order</th>
+                      <th>Sell Order</th>
+                      <th class="num">Executed (UTC)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="exec-trades-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Middle Column: Order Book & Time/Sales -->
+        <aside class="pane book-column">
+          <div class="pane-header">
+            <div class="pane-title-group">
+              <h2 class="pane-title">Order Book</h2>
+              <span id="book-seq" class="pane-meta mono">Seq #0</span>
+            </div>
+            <div class="book-view-tabs">
+              <button type="button" class="mini-tab active" data-bookview="BOTH">Book</button>
+              <button type="button" class="mini-tab" data-bookview="TRADES">Tape</button>
+            </div>
+          </div>
+
+          <div id="book-ladder-view" class="book-ladder-view">
+            <div class="book-cols mono">
+              <span>Price</span>
+              <span class="num">Size</span>
+              <span class="num">Total</span>
+              <span class="num">Ord</span>
+            </div>
+
+            <div id="asks-list" class="book-half asks-half"></div>
+
+            <div class="spread-bar mono">
+              <span id="mid-price-label">Mid —</span>
+              <span id="spread-bar-label">Spread —</span>
+            </div>
+
+            <div id="bids-list" class="book-half bids-half"></div>
+          </div>
+
+          <div id="tape-view" class="tape-view hidden">
+            <div class="tape-cols mono">
+              <span>Price</span>
+              <span class="num">Size</span>
+              <span class="num">Time</span>
+            </div>
+            <div id="tape-list" class="tape-list"></div>
+          </div>
+        </aside>
+
+        <!-- Right Column: Order Entry Ticket -->
+        <aside class="pane ticket-column">
+          <div class="ticket-side-tabs" role="group" aria-label="Order Side">
+            <button type="button" id="btn-side-buy" class="side-tab buy active">Buy</button>
+            <button type="button" id="btn-side-sell" class="side-tab sell">Sell</button>
+          </div>
+
+          <div class="ticket-type-row">
+            <div class="type-tabs" role="group" aria-label="Order Type">
+              <button type="button" id="btn-type-limit" class="type-tab active">Limit</button>
+              <button type="button" id="btn-type-market" class="type-tab">Market</button>
+            </div>
+            <span id="tif-badge" class="tif-badge mono">GTC</span>
+          </div>
+
+          <form id="ticket-form" class="ticket-form" novalidate>
+            <div id="ticket-price-group" class="input-group">
+              <div class="input-label-row">
+                <label for="input-price-ticks">Limit Price (Ticks)</label>
+                <span id="price-decimal-readout" class="mono accent-readout">101.00</span>
+              </div>
+              <div class="input-stepper">
+                <button type="button" id="price-minus-btn" class="step-btn" title="Decrease 1 tick">−</button>
+                <input id="input-price-ticks" type="number" min="1" step="1" value="10100" class="mono" />
+                <button type="button" id="price-plus-btn" class="step-btn" title="Increase 1 tick">+</button>
+              </div>
+              <div class="quick-links">
+                <button type="button" id="q-bid" class="q-link">Best Bid</button>
+                <button type="button" id="q-mid" class="q-link">Mid</button>
+                <button type="button" id="q-ask" class="q-link">Best Ask</button>
+              </div>
+            </div>
+
+            <div class="input-group">
+              <div class="input-label-row">
+                <label for="input-qty">Quantity</label>
+                <span class="mono muted-readout">Integer units</span>
+              </div>
+              <input id="input-qty" type="number" min="1" step="1" value="10" required class="mono full-input" />
+              <div class="quick-links">
+                <button type="button" class="q-link qty-chip" data-qty="1">1</button>
+                <button type="button" class="q-link qty-chip" data-qty="5">5</button>
+                <button type="button" class="q-link qty-chip" data-qty="10">10</button>
+                <button type="button" class="q-link qty-chip" data-qty="25">25</button>
+                <button type="button" class="q-link qty-chip" data-qty="100">100</button>
+              </div>
+            </div>
+
+            <div class="input-group">
+              <div class="input-label-row">
+                <label for="input-idem">Idempotency Key</label>
+                <button type="button" id="btn-gen-idem" class="q-link">Auto</button>
+              </div>
+              <input
+                id="input-idem"
+                type="text"
+                placeholder="Optional retry key"
+                class="mono full-input"
+              />
+            </div>
+
+            <!-- Pre-Trade Impact Summary -->
+            <div class="summary-box mono">
+              <div class="summary-row">
+                <span>Est. Avg Fill</span>
+                <span id="est-avg-fill">—</span>
+              </div>
+              <div class="summary-row">
+                <span>Est. Immediate Fill</span>
+                <span id="est-imm-fill">0 / 10</span>
+              </div>
+              <div class="summary-row">
+                <span>Est. Resting Qty</span>
+                <span id="est-rest-qty">10</span>
+              </div>
+              <div class="summary-row total">
+                <span>Order Notional</span>
+                <span id="est-notional">1,010.00</span>
+              </div>
+            </div>
+
+            <button id="btn-submit-order" type="submit" class="place-order-btn buy">
+              Place Buy Limit
+            </button>
+          </form>
+
+          <div class="ticket-footer">
+            <span>Integer tick engine · Zero float arithmetic</span>
+            <span class="mono">Shortcuts: B / S / R</span>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
